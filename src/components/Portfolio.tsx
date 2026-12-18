@@ -155,7 +155,6 @@ export default function Portfolio({ certificates, activities, content }: { certi
                     </h3>
                     <p className="text-xs text-[#777777]">
                       {item.issuer}
-                      {item.year ? ` · ${item.year}` : ''}
                     </p>
                   </div>
                 </motion.div>
@@ -225,11 +224,6 @@ export default function Portfolio({ certificates, activities, content }: { certi
                       alt={selected.title}
                       className="max-w-[88vw] max-h-[78vh] sm:max-h-[82vh] w-auto h-auto object-contain rounded-xl shadow-2xl"
                     />
-                  )}
-                  {selected.year && (
-                    <div className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-semibold bg-black/75 text-white backdrop-blur-md shadow-md">
-                      {selected.year}
-                    </div>
                   )}
                 </div>
               ) : (

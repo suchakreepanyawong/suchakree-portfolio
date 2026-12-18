@@ -141,7 +141,6 @@ const CERTIFICATES_SPEC: CollectionSpec = {
   fields: [
     { key: 'title', label: 'ชื่อใบรับรอง', type: 'text', listTitle: true, required: true },
     { key: 'issuer', label: 'หน่วยงานที่ออก', type: 'text', listSubtitle: true, required: true },
-    { key: 'year', label: 'ปี (เช่น 2025)', type: 'text' },
     { key: 'detail_url', label: 'ลิงก์รายละเอียด (ซ่อนในปุ่ม "ดูรายละเอียด")', type: 'text', placeholder: 'https://...' },
     { key: 'description', label: 'คำอธิบาย', type: 'textarea' },
     { key: 'file', label: 'รูปใบรับรอง', type: 'image' },
