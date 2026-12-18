@@ -16,7 +16,7 @@ export default async function Home() {
   return (
     <div className="relative min-h-screen flex flex-col">
       {/* Navbar */}
-      <Navbar resumeUrl={data.content.resume_url} />
+      <Navbar resumeUrl={data.content.resume_url} resumeFilename={data.content.resume_filename} />
 
       {/* Main sections in the requested presentation order */}
       <main className="flex-grow">

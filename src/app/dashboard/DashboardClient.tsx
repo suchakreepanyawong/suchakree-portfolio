@@ -12,7 +12,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Briefcase, Check, ChevronDown, ChevronLeft,
-  Cloud, Code2, Cpu, Database, Download, ExternalLink, FolderTree, GraduationCap, GripVertical, Layers, Link2,
+  Cloud, Code2, Cpu, Database, Download, ExternalLink, FileText, FolderTree, GraduationCap, GripVertical, Layers, Link2,
   Loader2, LogOut, Mail, Menu, Home, Monitor, Pencil, Plus, RotateCcw, Settings,
   ShieldCheck, Sparkles, Trash2, Trophy, Upload, UserPlus, User, X,
 } from 'lucide-react';
@@ -406,7 +406,14 @@ export default function DashboardClient({ data }: { data: Record<string, unknown
           </div>
         ) : (
           <>
-            {tab === 'home' && <ResumeUploader currentUrl={content.resume_url} onToast={notify} />}
+            {tab === 'home' && (
+              <ResumeUploader
+                currentUrl={content.resume_url}
+                currentFilename={content.resume_filename}
+                onToast={notify}
+                onDone={() => router.refresh()}
+              />
+            )}
             {tab === 'portfolio' && (
               <PdfMigrationBanner
                 certificates={(data.certificates as Row[]) ?? []}
@@ -683,8 +690,70 @@ function isPdfUrl(url?: string) {
   return Boolean(url?.toLowerCase().split('?')[0].endsWith('.pdf'));
 }
 
-function ResumeUploader({ currentUrl, onToast }: { currentUrl?: string; onToast: (msg: string, ok: boolean) => void }) {
+function ResumeUploader({
+  currentUrl,
+  currentFilename,
+  onToast,
+  onDone,
+}: {
+  currentUrl?: string;
+  currentFilename?: string;
+  onToast: (msg: string, ok: boolean) => void;
+  onDone?: () => void;
+}) {
   const [uploading, setUploading] = useState(false);
+  const [activeUrl, setActiveUrl] = useState(currentUrl);
+  const [activeFilename, setActiveFilename] = useState(currentFilename);
+  const [thumbDataUrl, setThumbDataUrl] = useState<string | null>(null);
+  const [thumbLoading, setThumbLoading] = useState(false);
+
+  useEffect(() => {
+    setActiveUrl(currentUrl);
+    setActiveFilename(currentFilename);
+  }, [currentUrl, currentFilename]);
+
+  // สร้างรูปตัวอย่างขนาดเล็กหน้าแรกของ Resume PDF เพื่อแสดงสถานะชัดเจนว่ามีไฟล์อยู่แล้ว
+  useEffect(() => {
+    if (!activeUrl) {
+      setThumbDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+
+    async function renderThumb() {
+      setThumbLoading(true);
+      try {
+        const resp = await fetch(activeUrl as string);
+        if (!resp.ok) throw new Error('fetch failed');
+        const buffer = await resp.arrayBuffer();
+        const pdfjs = await import('pdfjs-dist/legacy/build/pdf.js');
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.js`;
+
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+        const page = await doc.getPage(1);
+        const viewport = page.getViewport({ scale: 0.7 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no canvas ctx');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await page.render({ canvasContext: ctx as any, viewport }).promise;
+        if (!cancelled) {
+          setThumbDataUrl(canvas.toDataURL('image/png'));
+        }
+      } catch {
+        if (!cancelled) setThumbDataUrl(null);
+      } finally {
+        if (!cancelled) setThumbLoading(false);
+      }
+    }
+
+    renderThumb();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUrl]);
 
   async function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -696,9 +765,10 @@ function ResumeUploader({ currentUrl, onToast }: { currentUrl?: string; onToast:
       const formData = new FormData();
       formData.set('file', file);
       const result = await uploadResume(formData);
+      setActiveUrl(result.url);
+      setActiveFilename(result.filename);
       onToast('อัปโหลด Resume สำเร็จ — เว็บอัปเดตแล้ว', true);
-      window.location.reload();
-      void result;
+      onDone?.();
     } catch (error: unknown) {
       onToast(error instanceof Error ? error.message : 'อัปโหลด Resume ไม่สำเร็จ', false);
     } finally {
@@ -706,30 +776,78 @@ function ResumeUploader({ currentUrl, onToast }: { currentUrl?: string; onToast:
     }
   }
 
+  const displayName = activeFilename || (activeUrl ? fileNameFromUrl(activeUrl) : '');
+
   return (
     <section className="space-y-2.5">
       <h2 className="text-sm font-bold text-[#171717]">Resume</h2>
       <div className="rounded-xl border border-[#eaeaea] bg-white p-4 space-y-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#f2f2f2] text-[#171717] flex items-center justify-center shrink-0">
-            <Upload className="w-5 h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-[#171717]">อัปโหลด Resume</p>
-            <p className="text-xs text-[#666] truncate">{currentUrl ? `ไฟล์ที่ใช้งานอยู่: ${fileNameFromUrl(currentUrl)}` : 'ยังไม่มี Resume บนเว็บไซต์'}</p>
-          </div>
-          {currentUrl && (
-            <a href={currentUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[#666] hover:text-[#171717] shrink-0">
-              ดูไฟล์
+        <div className="flex items-center gap-3.5">
+          {activeUrl ? (
+            <a
+              href={activeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="คลิกเพื่อเปิดดู Resume"
+              className="group relative w-16 h-[88px] sm:w-20 sm:h-[110px] rounded-lg border border-[#d8d8d8] bg-[#f7f7f7] overflow-hidden shrink-0 shadow-sm hover:border-[#171717] transition-colors flex items-center justify-center"
+            >
+              {thumbDataUrl ? (
+                <img
+                  src={thumbDataUrl}
+                  alt="ตัวอย่าง Resume"
+                  className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-200"
+                />
+              ) : thumbLoading ? (
+                <Loader2 className="w-5 h-5 animate-spin text-[#999]" />
+              ) : (
+                <div className="flex flex-col items-center gap-1 text-[#666]">
+                  <FileText className="w-6 h-6" />
+                  <span className="text-[10px] font-bold">PDF</span>
+                </div>
+              )}
+              <span className="absolute bottom-1 right-1 rounded bg-emerald-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow">
+                PDF
+              </span>
             </a>
+          ) : (
+            <div className="w-14 h-16 rounded-xl bg-[#f2f2f2] text-[#888] flex flex-col items-center justify-center gap-1 shrink-0 border border-dashed border-[#d4d4d4]">
+              <FileText className="w-5 h-5" />
+              <span className="text-[9px] font-semibold">ไม่มีไฟล์</span>
+            </div>
           )}
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm font-semibold text-[#171717]">อัปโหลด Resume</p>
+            <p className="text-xs text-[#666] truncate">
+              {activeUrl ? `ไฟล์ที่ใช้งานอยู่: ${displayName}` : 'ยังไม่มี Resume บนเว็บไซต์'}
+            </p>
+            {activeUrl && (
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <a
+                  href={activeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#555] hover:text-[#171717]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> ดูไฟล์
+                </a>
+                <a
+                  href="/api/resume"
+                  download={displayName || 'resume.pdf'}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#555] hover:text-[#171717]"
+                >
+                  <Download className="w-3.5 h-3.5" /> ทดสอบดาวน์โหลด
+                </a>
+              </div>
+            )}
+          </div>
         </div>
         <label className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#171717] text-white text-sm font-semibold cursor-pointer hover:bg-black transition-colors">
           <Upload className="w-4 h-4" />
-          {uploading ? 'กำลังอัปโหลด...' : 'เลือกไฟล์ PDF'}
+          {uploading ? 'กำลังอัปโหลด...' : activeUrl ? 'เปลี่ยนไฟล์ PDF' : 'เลือกไฟล์ PDF'}
           <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleChange} disabled={uploading} />
         </label>
-        <p className="text-xs text-[#666]">รองรับไฟล์ PDF ขนาดไม่เกิน 15MB และปุ่ม Download Resume จะใช้ไฟล์ล่าสุด</p>
+        <p className="text-xs text-[#666]">รองรับไฟล์ PDF ขนาดไม่เกิน 15MB และปุ่ม Download Resume จะใช้ไฟล์ล่าสุดตามชื่อไฟล์จริง</p>
       </div>
     </section>
   );

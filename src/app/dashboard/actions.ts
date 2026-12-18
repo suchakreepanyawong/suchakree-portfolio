@@ -91,29 +91,50 @@ export async function uploadImage(formData: FormData): Promise<{ full: string; t
   };
 }
 
-export async function uploadResume(formData: FormData): Promise<{ url: string }> {
+export async function uploadResume(formData: FormData): Promise<{ url: string; filename: string }> {
   const supabase = await requireAdmin();
   const file = formData.get('file') as File | null;
   if (!file || file.size === 0) throw new Error('ไม่พบไฟล์ Resume');
-  if (file.type !== 'application/pdf') throw new Error('รองรับเฉพาะไฟล์ PDF');
+  const isPdfMime = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdfMime) throw new Error('รองรับเฉพาะไฟล์ PDF');
   if (file.size > 15 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 15MB');
 
-  const path = `resume-${Date.now()}.pdf`;
-  const { error } = await supabase.storage.from('portfolio').upload(path, Buffer.from(await file.arrayBuffer()), {
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    throw new Error('ไฟล์ที่เลือกไม่ใช่ไฟล์ PDF ที่ถูกต้อง');
+  }
+
+  const rawName = (file.name || 'resume.pdf').trim().replace(/[\\/]/g, '_');
+  const originalName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+  const safeBase = originalName
+    .replace(/\.pdf$/i, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '') || 'resume';
+  const path = `resumes/${Date.now()}/${safeBase}.pdf`;
+
+  const { error } = await supabase.storage.from('portfolio').upload(path, buffer, {
     contentType: 'application/pdf',
     upsert: true,
   });
   if (error) throw new Error(`อัปโหลดไม่สำเร็จ: ${error.message}`);
 
   const url = `${PUBLIC_STORAGE_URL}/${path}`;
+  const now = new Date().toISOString();
   const { error: contentError } = await supabase
     .from('site_content')
-    .upsert({ key: 'resume_url', value: url, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    .upsert(
+      [
+        { key: 'resume_url', value: url, updated_at: now },
+        { key: 'resume_filename', value: originalName, updated_at: now },
+      ],
+      { onConflict: 'key' }
+    );
   if (contentError) throw new Error(`บันทึกลิงก์ Resume ไม่สำเร็จ: ${contentError.message}`);
 
   revalidatePath('/');
   revalidatePath('/dashboard');
-  return { url };
+  return { url, filename: originalName };
 }
 
 async function uploadCertificateFile(formData: FormData): Promise<string> {
